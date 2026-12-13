@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* Bakery colors. Example: --color-cream creates the class "bg-cream". */
+@theme {
+  --color-cream: #fffaf3;
+  --color-beige: #f3e6d6;
+  --color-tan: #927557;
+  --color-cocoa: #4a2c20;
+  --color-cocoa-dark: #321c14;
+  --color-mocha: #6b4c3d;
+  --color-blush: #f6d9d8;
+  --color-sage: #dfe8d8;
+  --color-error: #a32626;
+}
+
+/* Fonts are loaded in layout.tsx. */
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-display: var(--font-heading);
+}
+
+/* Keep headings from hiding behind the menu when a link jumps to them. */
+html {
+  scroll-padding-top: 6rem;
+}
+
+body {
+  background: var(--color-cream);
+  color: var(--color-cocoa);
+  font-family: var(--font-body), sans-serif;
+}
+
+/* A clear outline for people who move around with the keyboard. */
+:focus-visible {
+  outline: 3px solid var(--color-cocoa);
+  outline-offset: 3px;
+}
+
+/* Turn off movement for people who ask their device for less of it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

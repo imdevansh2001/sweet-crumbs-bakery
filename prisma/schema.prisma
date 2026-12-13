@@ -1,0 +1,393 @@
+// The database design. All money is stored in paise: 100 paise = 1 rupee.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+
+  // Reads connected tables with one question instead of several.
+  previewFeatures = ["relationJoins"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum EggType {
+  EGG
+  EGGLESS
+}
+
+enum FulfilmentType {
+  DELIVERY
+  PICKUP
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  RAZORPAY
+  CASH_ON_DELIVERY
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+enum InventoryReason {
+  RESTOCK
+  SALE
+  CANCELLATION
+  ADJUSTMENT
+}
+
+model User {
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  emailVerified Boolean        @default(false)
+  image         String?
+  phone         String?
+  role          Role           @default(CUSTOMER)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  addresses     Address[]
+  cart          Cart?
+  orders        Order[]
+  reviews       Review[]
+  redemptions   CouponRedemption[]
+  sessions      Session[]
+  accounts      Account[]
+}
+
+// Better Auth uses the next four tables. Each session is one logged-in device.
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// "password" holds a scrambled password, never the real one.
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model RateLimit {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName  String
+  phone     String
+  line1     String
+  line2     String?
+  city      String
+  state     String
+  pinCode   String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// Messages sent with the contact form.
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([email, createdAt])
+}
+
+model DeliveryPinCode {
+  pinCode     String  @id
+  area        String
+  chargePaise Int
+  isActive    Boolean @default(true)
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  slug      String    @unique
+  sortOrder Int       @default(0)
+  products  Product[]
+}
+
+model Product {
+  id             String          @id @default(cuid())
+  categoryId     String
+  category       Category        @relation(fields: [categoryId], references: [id])
+  name           String
+  slug           String          @unique
+  description    String
+  ingredients    String
+  allergens      String
+  isActive       Boolean         @default(true)
+  isFeatured     Boolean         @default(false)
+  soldCount      Int             @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  variants       ProductVariant[]
+  images         ProductImage[]
+  customizations ProductCustomization[]
+  reviews        Review[]
+
+  @@index([categoryId, isActive])
+  @@index([isActive, soldCount])
+}
+
+// One choice a customer can buy, such as "500 g, eggless".
+model ProductVariant {
+  id               String            @id @default(cuid())
+  productId        String
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  label            String
+  eggType          EggType
+  pricePaise       Int
+  stock            Int               @default(0)
+  isActive         Boolean           @default(true)
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
+  inventoryRecords InventoryRecord[]
+
+  @@unique([productId, label, eggType])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  altText   String
+  sortOrder Int     @default(0)
+
+  @@index([productId])
+}
+
+// An extra choice, such as a flavor, with its extra cost.
+model ProductCustomization {
+  id         String  @id @default(cuid())
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  group      String
+  label      String
+  extraPaise Int     @default(0)
+  isActive   Boolean @default(true)
+
+  @@unique([productId, group, label])
+}
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String?    @unique
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+}
+
+model CartItem {
+  id               String         @id @default(cuid())
+  cartId           String
+  cart             Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId        String
+  variant          ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity         Int
+  customizationIds String[]
+  cakeMessage      String?
+  instructions     String?
+
+  @@index([cartId])
+  @@index([variantId])
+}
+
+model Order {
+  id               String         @id @default(cuid())
+  orderNumber      String         @unique
+  userId           String
+  user             User           @relation(fields: [userId], references: [id])
+  status           OrderStatus    @default(PENDING)
+  fulfilment       FulfilmentType
+  scheduledDate    DateTime       @db.Date
+  timeSlot         String
+  customerName     String
+  email            String
+  phone            String
+  addressLine1     String?
+  addressLine2     String?
+  city             String?
+  state            String?
+  pinCode          String?
+  notes            String?
+  subtotalPaise    Int
+  discountPaise    Int            @default(0)
+  deliveryPaise    Int            @default(0)
+  totalPaise       Int
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  items            OrderItem[]
+  payments         Payment[]
+  redemption       CouponRedemption?
+  inventoryRecords InventoryRecord[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+// Names and prices are copied here, so later price changes don't alter old orders.
+model OrderItem {
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId      String?
+  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productName    String
+  variantLabel   String
+  eggType        EggType
+  customizations Json?
+  cakeMessage    String?
+  instructions   String?
+  unitPricePaise Int
+  quantity       Int
+  lineTotalPaise Int
+
+  @@index([orderId])
+  @@index([variantId])
+}
+
+// No card details are stored here.
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String
+  order             Order         @relation(fields: [orderId], references: [id])
+  method            PaymentMethod
+  status            PaymentStatus @default(PENDING)
+  amountPaise       Int
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?       @unique
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([orderId])
+}
+
+// "value" is a percent for PERCENT and paise for FIXED.
+model Coupon {
+  id               String             @id @default(cuid())
+  code             String             @unique
+  type             DiscountType
+  value            Int
+  maxDiscountPaise Int?
+  minOrderPaise    Int                @default(0)
+  usageLimit       Int?
+  expiresAt        DateTime?
+  isActive         Boolean            @default(true)
+  redemptions      CouponRedemption[]
+}
+
+// The unique rule lets each customer use a coupon only once.
+model CouponRedemption {
+  id        String   @id @default(cuid())
+  couponId  String
+  coupon    Coupon   @relation(fields: [couponId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([couponId, userId])
+  @@index([userId])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating     Int
+  comment    String?
+  isApproved Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([productId, userId])
+  @@index([userId])
+}
+
+model InventoryRecord {
+  id        String          @id @default(cuid())
+  variantId String
+  variant   ProductVariant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  orderId   String?
+  order     Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  change    Int
+  reason    InventoryReason
+  createdAt DateTime        @default(now())
+
+  @@index([variantId, createdAt])
+  @@index([orderId])
+}
